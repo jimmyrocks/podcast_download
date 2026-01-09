@@ -5,7 +5,7 @@
     "start": "node index"
   },
   "dependencies": {
-    "aws-sdk": "2.609.0",
+    "aws-sdk": "2.1693.0",
     "cron": "1.8.1",
     "fluent-ffmpeg": "^2.1.2",
     "moment-timezone": "^0.5.27",
