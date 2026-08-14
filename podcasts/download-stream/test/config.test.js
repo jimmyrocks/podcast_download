@@ -20,6 +20,7 @@ function validConfig(overrides = {}) {
     streamFormat: 'mp3',
     image: 'https://example.com/cover.jpg',
     genre: 'ska',
+    podcastCategory: 'Music',
     startTime: '20:00',
     length: 120,
     dayOfWeek: 'Sun',
@@ -42,6 +43,18 @@ test('loads valid JSON and returns only explicitly enabled streams', () => {
   fs.rmSync(directory, { recursive: true, force: true });
 });
 
+test('does not let incomplete disabled legacy entries block startup', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'podcast-config-disabled-'));
+  const configPath = path.join(directory, 'streams.json');
+  fs.writeFileSync(configPath, JSON.stringify({
+    active: validConfig(),
+    legacy: { enabled: false, title: 'Old test stream' }
+  }));
+
+  assert.deepEqual(enabledStreamConfigs(loadStreamConfigs(configPath)).map((config) => config.title), ['Test Show']);
+  fs.rmSync(directory, { recursive: true, force: true });
+});
+
 test('rejects invalid times and timezones', () => {
   assert.throws(
     () => validateStreamConfig('bad-time', validConfig({ startTime: '25:00' })),
@@ -50,6 +63,25 @@ test('rejects invalid times and timezones', () => {
   assert.throws(
     () => validateStreamConfig('bad-zone', validConfig({ timezone: 'Nowhere/Imaginary' })),
     /invalid timezone/
+  );
+});
+
+test('normalizes legacy explicit values and applies reliability defaults', () => {
+  const config = validateStreamConfig('show', validConfig({ explicit: 'yes', streamFormat: undefined }));
+  assert.equal(config.explicit, 'true');
+  assert.equal(config.streamFormat, 'mp3');
+  assert.equal(config.minimumDurationRatio, 0.98);
+  assert.equal(config.maxReconnectGapSeconds, 120);
+});
+
+test('rejects invalid media and URL settings', () => {
+  assert.throws(
+    () => validateStreamConfig('bad-stream', validConfig({ streamFormat: 'video' })),
+    /invalid streamFormat/
+  );
+  assert.throws(
+    () => validateStreamConfig('bad-art', validConfig({ image: 'not-a-url' })),
+    /invalid image/
   );
 });
 

@@ -18,6 +18,17 @@ test('moves the cron day backward when the buffer crosses midnight', () => {
   );
 });
 
+test('anchors episode metadata to the next day when a buffer crosses midnight', () => {
+  const scheduled = tools.scheduledTimes({
+    startTime: '00:00',
+    length: 120,
+    bufferSeconds: 60,
+    timezone: 'America/Los_Angeles'
+  }, moment.tz('2026-08-15T23:59:00', 'America/Los_Angeles'));
+  assert.equal(scheduled.startTime.format(), '2026-08-16T00:00:00-07:00');
+  assert.equal(scheduled.endTime.format(), '2026-08-16T02:00:00-07:00');
+});
+
 test('formats duration and stable storage paths', () => {
   assert.equal(tools.min2Time(90.5), '01:30:30');
   assert.equal(

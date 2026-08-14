@@ -1,6 +1,8 @@
 const {
+  CopyObjectCommand,
   DeleteObjectCommand,
   GetObjectCommand,
+  HeadObjectCommand,
   ListObjectsV2Command,
   PutObjectCommand,
   S3Client
@@ -45,6 +47,21 @@ function getClient() {
   return client;
 }
 
+function contentTypeForKey(key) {
+  if (key.endsWith('.mp3')) return 'audio/mpeg';
+  if (key.endsWith('.rss') || key.endsWith('.xml')) return 'application/rss+xml; charset=utf-8';
+  if (key.endsWith('.html')) return 'text/html; charset=utf-8';
+  if (key.endsWith('.jpg') || key.endsWith('.jpeg')) return 'image/jpeg';
+  if (key.endsWith('.png')) return 'image/png';
+  return 'application/octet-stream';
+}
+
+function publicUrl(key) {
+  const config = settings();
+  const endpoint = config.endpoint.replace(/^https?:\/\//, '').replace(/\/$/, '');
+  return `https://${config.bucket}.${endpoint}/${key}`;
+}
+
 async function read(key) {
   const config = settings();
   try {
@@ -58,7 +75,7 @@ async function read(key) {
   }
 }
 
-async function write(filePathOrBuffer, key) {
+async function write(filePathOrBuffer, key, options = {}) {
   const config = settings();
   const isFile = typeof filePathOrBuffer === 'string';
   const body = isFile ? fs.createReadStream(filePathOrBuffer) : filePathOrBuffer;
@@ -69,11 +86,43 @@ async function write(filePathOrBuffer, key) {
     Body: body,
     Bucket: config.bucket,
     Key: key,
-    ACL: 'public-read',
-    ContentLength: contentLength
+    ACL: options.acl || 'public-read',
+    CacheControl: options.cacheControl || (key.endsWith('.mp3')
+      ? 'public, max-age=31536000, immutable'
+      : 'no-cache'),
+    ContentDisposition: options.contentDisposition,
+    ContentLength: contentLength,
+    ContentType: options.contentType || contentTypeForKey(key)
   }));
-  const endpoint = config.endpoint.replace(/^https?:\/\//, '').replace(/\/$/, '');
-  return { ...data, url: `https://${config.bucket}.${endpoint}/${key}` };
+  return { ...data, contentLength, url: publicUrl(key) };
+}
+
+async function head(key) {
+  const config = settings();
+  try {
+    return await getClient().send(new HeadObjectCommand({ Bucket: config.bucket, Key: key }));
+  } catch (error) {
+    if (error.name === 'NoSuchKey' || error.name === 'NotFound' || error.$metadata?.httpStatusCode === 404) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+async function setMetadata(key, options = {}) {
+  const config = settings();
+  return getClient().send(new CopyObjectCommand({
+    ACL: options.acl || 'public-read',
+    Bucket: config.bucket,
+    CacheControl: options.cacheControl || (key.endsWith('.mp3')
+      ? 'public, max-age=31536000, immutable'
+      : 'no-cache'),
+    ContentDisposition: options.contentDisposition,
+    ContentType: options.contentType || contentTypeForKey(key),
+    CopySource: encodeURI(`/${config.bucket}/${key}`),
+    Key: key,
+    MetadataDirective: 'REPLACE'
+  }));
 }
 
 async function remove(key) {
@@ -92,7 +141,11 @@ async function checkReadAccess() {
 
 module.exports = {
   checkReadAccess,
+  contentTypeForKey,
+  head,
+  publicUrl,
   read,
   remove,
+  setMetadata,
   write
 };

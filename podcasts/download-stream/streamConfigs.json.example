@@ -9,14 +9,17 @@
     "radioStation": "Radio Station Description",
     "summary": "Show Summary",
     "description": "Show Description",
-    "explicit": "no",
+    "explicit": false,
     "streamFormat": "mp3",
     "image": "https://example.com/cover.jpg",
     "genre": "ska",
+    "podcastCategory": "Music",
     "startTime": "20:00",
     "length": 120,
     "dayOfWeek": "Tue",
     "timezone": "America/New_York",
-    "bufferSeconds": 60
+    "bufferSeconds": 60,
+    "minimumDurationRatio": 0.98,
+    "maxReconnectGapSeconds": 120
   }
 }

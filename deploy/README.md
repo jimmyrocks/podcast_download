@@ -23,3 +23,20 @@ restrict,command="/opt/stack/bin/gitea-deploy-podcast-download" ssh-ed25519 PUBL
 Store the private half as the `DEPLOY_SSH_KEY` Actions secret in `personal/podcast_download`. Only a push to `master` deploys; pull requests and manual workflow runs only verify/build.
 
 The deploy script refuses to replace the container while `/tmp/podcast-download.recording` exists, validates the image revision label, waits for Docker health, and automatically rolls back a failed deployment.
+
+## Historical feed maintenance
+
+Run a read-only audit from the production image with the private configuration mounted:
+
+```bash
+docker compose run --rm podcasts npm run audit:feed
+```
+
+Review every proposed removal. To publish a repaired feed after artwork has passed validation:
+
+```bash
+docker compose run --rm podcasts \
+  npm run repair:feed -- --archive-minimum-ratio=0.50 --remove-broken-episodes
+```
+
+Choose the ratio only after reviewing the dry-run report. An apply that removes entries requires both the explicit ratio and `--remove-broken-episodes`. The apply operation first writes a timestamped private RSS backup, repairs retained MP3 content types in place, and then replaces the feed. It does not delete media objects.

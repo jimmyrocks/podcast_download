@@ -73,3 +73,32 @@ jobs:
           done
           docker logs "$container_id"
           exit 1
+
+      - name: Exercise FFmpeg and media validation
+        env:
+          IMAGE: podcast-download:${{ github.sha }}
+        run: |
+          docker run --rm \
+            --read-only \
+            --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+            --entrypoint sh \
+            "$IMAGE" -c '
+              set -e
+              ffmpeg -nostdin -hide_banner -loglevel error \
+                -f lavfi -i sine=frequency=1000:duration=5 \
+                -c:a aac -f adts /tmp/sample.aac
+              cp /tmp/sample.aac /tmp/capture
+              node -e "
+                const convert = require(\"./convertAudio\");
+                const probe = require(\"./probe-audio\");
+                (async () => {
+                  await convert(\"/tmp/capture\", \"aac\", \"mp3\", {
+                    trimStartSeconds: 1,
+                    durationSeconds: 3
+                  });
+                  const result = await probe(\"/tmp/capture\");
+                  probe.validateProbe(result, { length: 0.05, minimumDurationRatio: 0.98 });
+                  if (result.durationSeconds > 3.2) throw new Error(\"capture guard trim failed\");
+                })().catch((error) => { console.error(error); process.exit(1); });
+              "
+            '

@@ -1,10 +1,18 @@
 const fs = require('node:fs');
 const moment = require('moment-timezone');
 
+function secondsToTime(durationSeconds) {
+  const seconds = Math.max(0, Math.round(durationSeconds));
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const remainder = seconds % 60;
+  return [hours, minutes, remainder]
+    .map((value) => value.toString().padStart(2, '0'))
+    .join(':');
+}
+
 function min2Time(minutes) {
-  return ('0' + Math.floor(minutes / 60).toString()).slice(-2) + ':' +
-    ('0' + Math.floor(minutes % 60).toString()).slice(-2) + ':' +
-    ('0' + Math.floor((minutes % 1) * 60).toString()).slice(-2);
+  return secondsToTime(minutes * 60);
 }
 
 function newTime(hour, minute, offsetInMinutes, timezone) {
@@ -26,6 +34,28 @@ function times(start, lengthInMinutes, timezone) {
     startTimeGMT: startTime.clone().tz('GMT'),
     endTimeGMT: endTime.clone().tz('GMT'),
     startTimeText: startTime.toString()
+  };
+}
+
+function scheduledTimes(streamConfig, reference = moment.tz(streamConfig.timezone)) {
+  const localReference = moment.isMoment(reference)
+    ? reference.clone().tz(streamConfig.timezone)
+    : moment.tz(reference, streamConfig.timezone);
+  const expectedStartDay = localReference.clone().add(streamConfig.bufferSeconds, 'seconds');
+  const [hour, minute] = streamConfig.startTime.split(':');
+  const startTime = expectedStartDay
+    .clone()
+    .hour(Number(hour))
+    .minute(Number(minute))
+    .second(0)
+    .millisecond(0);
+  const endTime = startTime.clone().add(streamConfig.length, 'minutes');
+  return {
+    startTime,
+    endTime,
+    startTimeGMT: startTime.clone().tz('GMT'),
+    endTimeGMT: endTime.clone().tz('GMT'),
+    startTimeText: startTime.format('YYYY-MM-DD HH:mm:ss z')
   };
 }
 
@@ -81,5 +111,7 @@ module.exports = {
   createPath,
   createTags,
   min2Time,
+  scheduledTimes,
+  secondsToTime,
   times
 };

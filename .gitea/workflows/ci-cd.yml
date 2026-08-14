@@ -76,17 +76,52 @@ jobs:
           docker logs "$container_id"
           exit 1
 
+      - name: Exercise FFmpeg and media validation
+        env:
+          IMAGE: podcast-download:${{ gitea.sha }}
+        run: |
+          docker run --rm \
+            --read-only \
+            --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+            --entrypoint sh \
+            "$IMAGE" -c '
+              set -e
+              ffmpeg -nostdin -hide_banner -loglevel error \
+                -f lavfi -i sine=frequency=1000:duration=5 \
+                -c:a aac -f adts /tmp/sample.aac
+              cp /tmp/sample.aac /tmp/capture
+              node -e "
+                const convert = require(\"./convertAudio\");
+                const probe = require(\"./probe-audio\");
+                (async () => {
+                  await convert(\"/tmp/capture\", \"aac\", \"mp3\", {
+                    trimStartSeconds: 1,
+                    durationSeconds: 3
+                  });
+                  const result = await probe(\"/tmp/capture\");
+                  probe.validateProbe(result, { length: 0.05, minimumDurationRatio: 0.98 });
+                  if (result.durationSeconds > 3.2) throw new Error(\"capture guard trim failed\");
+                })().catch((error) => { console.error(error); process.exit(1); });
+              "
+            '
+
       - name: Configure deployment SSH key
         if: gitea.event_name == 'push' && gitea.ref == 'refs/heads/master'
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
         run: |
+          set -Eeuo pipefail
           install -d -m 700 "$HOME/.ssh"
           printf '%s\n' "$DEPLOY_SSH_KEY" > "$HOME/.ssh/podcast_download_deploy"
           printf '%s\n' \
             'ska.rocks ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHL6u90sDwuzURC569RPEPj78gVuGdMucMd0doc3811r' \
             > "$HOME/.ssh/known_hosts"
           chmod 600 "$HOME/.ssh/podcast_download_deploy" "$HOME/.ssh/known_hosts"
+          fingerprint=$(ssh-keygen -y -f "$HOME/.ssh/podcast_download_deploy" | ssh-keygen -lf - | awk '{print $2}')
+          if [[ "$fingerprint" != 'SHA256:GjNMF5K+T3IPQ3GGOIIT4I/H0pMkFBekcbhr5LMe4o0' ]]; then
+            echo "::error::DEPLOY_SSH_KEY has the wrong fingerprint: $fingerprint"
+            exit 1
+          fi
 
       - name: Deploy image to ska.rocks
         if: gitea.event_name == 'push' && gitea.ref == 'refs/heads/master'

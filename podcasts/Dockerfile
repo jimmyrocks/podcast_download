@@ -12,6 +12,7 @@ RUN apk add --no-cache ffmpeg \
     && npm cache clean --force
 
 COPY --chown=node:node ./download-stream/*.js ./
+COPY --chown=node:node ./download-stream/scripts ./scripts
 COPY --chown=node:node ./download-stream/streamConfigs.json.example ./
 
 USER node

@@ -4,9 +4,11 @@
   "private": true,
   "description": "Record scheduled radio streams and publish podcast feeds to S3-compatible storage.",
   "scripts": {
+    "audit:feed": "node scripts/repair-feed.js",
+    "repair:feed": "node scripts/repair-feed.js --apply",
     "start": "node app.js",
     "test": "node --test test/*.test.js",
-    "check": "node --check app.js && node --check healthcheck.js"
+    "check": "find . -path ./node_modules -prune -o -name '*.js' -print0 | xargs -0 -n1 node --check"
   },
   "engines": {
     "node": ">=24"

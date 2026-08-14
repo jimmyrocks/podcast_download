@@ -22,26 +22,45 @@ function runFfmpeg(arguments_) {
   });
 }
 
-async function convert(filePath, inputFormat, outputFormat = 'mp3') {
-  if (!inputFormat || inputFormat === outputFormat) return filePath;
+function nonNegativeNumber(value, fallback, name) {
+  const selected = value === undefined ? fallback : value;
+  if (!Number.isFinite(selected) || selected < 0) {
+    throw new Error(`${name} must be a non-negative number`);
+  }
+  return selected;
+}
 
-  const inputFile = `${filePath}.${inputFormat}`;
-  const outputFile = `${filePath}.${outputFormat}`;
+async function convert(filePath, inputFormat, outputFormat = 'mp3', options = {}) {
+  if (!inputFormat) throw new Error('inputFormat is required');
+
+  const trimStartSeconds = nonNegativeNumber(options.trimStartSeconds, 0, 'trimStartSeconds');
+  const durationSeconds = options.durationSeconds;
+  if (durationSeconds !== undefined && (!Number.isFinite(durationSeconds) || durationSeconds <= 0)) {
+    throw new Error('durationSeconds must be a positive number');
+  }
+
+  const inputFile = `${filePath}.input.${inputFormat}`;
+  const outputFile = `${filePath}.output.${outputFormat}`;
   await fs.rename(filePath, inputFile);
 
   try {
-    await runFfmpeg([
+    const arguments_ = [
       '-nostdin',
       '-hide_banner',
       '-loglevel', 'error',
       '-y',
       '-i', inputFile,
+      ...(trimStartSeconds > 0 ? ['-ss', String(trimStartSeconds)] : []),
+      ...(durationSeconds !== undefined ? ['-t', String(durationSeconds)] : []),
+      '-map_metadata', '-1',
+      '-vn',
       '-f', outputFormat,
       '-b:a', '128k',
       '-ac', '2',
       '-codec:a', 'libmp3lame',
       outputFile
-    ]);
+    ];
+    await (options.run || runFfmpeg)(arguments_);
     await fs.rm(inputFile, { force: true });
     await fs.rename(outputFile, filePath);
     return filePath;
