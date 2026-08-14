@@ -27,18 +27,20 @@ function cronExpression(startTime, dayOfWeek, timezone, bufferSeconds = 0) {
 function createCronJob(streamConfig, options = {}) {
   const markerPath = options.markerPath || process.env.RECORDING_MARKER_PATH || '/tmp/podcast-download.recording';
   const runStream = options.runStream || getStream;
+  const schedule = options.schedule || streamConfig;
+  const label = options.label || streamConfig.title;
   const expression = cronExpression(
-    streamConfig.startTime,
-    streamConfig.dayOfWeek,
+    schedule.startTime,
+    schedule.dayOfWeek,
     streamConfig.timezone,
-    streamConfig.bufferSeconds
+    schedule.bufferSeconds ?? streamConfig.bufferSeconds
   );
 
   console.log(`  ${expression} [${streamConfig.timezone}]`);
   return new CronJob(expression, () => {
     const run = async () => {
       await fs.writeFile(markerPath, JSON.stringify({
-        title: streamConfig.title,
+        title: label,
         startedAt: new Date().toISOString()
       }), { flag: 'wx', mode: 0o600 });
 
@@ -50,7 +52,7 @@ function createCronJob(streamConfig, options = {}) {
     };
 
     run().catch((error) => {
-      console.error(`Recording failed: ${streamConfig.title}`, error);
+      console.error(`Recording failed: ${label}`, error);
       setImmediate(() => process.exit(1));
     });
   }, null, true, streamConfig.timezone);

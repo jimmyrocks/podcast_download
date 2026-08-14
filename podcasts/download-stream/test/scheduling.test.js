@@ -29,6 +29,17 @@ test('anchors episode metadata to the next day when a buffer crosses midnight', 
   assert.equal(scheduled.endTime.format(), '2026-08-16T02:00:00-07:00');
 });
 
+test('maps a Wednesday encore back to the most recent Sunday episode', () => {
+  const scheduled = tools.mostRecentScheduledTimes({
+    startTime: '20:00',
+    length: 120,
+    dayOfWeek: 'Sun',
+    timezone: 'America/Los_Angeles'
+  }, moment.tz('2026-08-19T13:59:00', 'America/Los_Angeles'));
+  assert.equal(scheduled.startTime.format(), '2026-08-16T20:00:00-07:00');
+  assert.equal(scheduled.endTime.format(), '2026-08-16T22:00:00-07:00');
+});
+
 test('formats duration and stable storage paths', () => {
   assert.equal(tools.min2Time(90.5), '01:30:30');
   assert.equal(

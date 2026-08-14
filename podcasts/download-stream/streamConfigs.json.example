@@ -17,6 +17,10 @@
     "startTime": "20:00",
     "length": 120,
     "dayOfWeek": "Tue",
+    "retrySchedule": {
+      "dayOfWeek": "Fri",
+      "startTime": "14:00"
+    },
     "timezone": "America/New_York",
     "bufferSeconds": 60,
     "minimumDurationRatio": 0.98,

@@ -1,6 +1,8 @@
 const fs = require('node:fs');
 const moment = require('moment-timezone');
 
+const daysOfWeek = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+
 function secondsToTime(durationSeconds) {
   const seconds = Math.max(0, Math.round(durationSeconds));
   const hours = Math.floor(seconds / 3600);
@@ -49,6 +51,31 @@ function scheduledTimes(streamConfig, reference = moment.tz(streamConfig.timezon
     .minute(Number(minute))
     .second(0)
     .millisecond(0);
+  const endTime = startTime.clone().add(streamConfig.length, 'minutes');
+  return {
+    startTime,
+    endTime,
+    startTimeGMT: startTime.clone().tz('GMT'),
+    endTimeGMT: endTime.clone().tz('GMT'),
+    startTimeText: startTime.format('YYYY-MM-DD HH:mm:ss z')
+  };
+}
+
+function mostRecentScheduledTimes(streamConfig, reference = moment.tz(streamConfig.timezone)) {
+  const localReference = moment.isMoment(reference)
+    ? reference.clone().tz(streamConfig.timezone)
+    : moment.tz(reference, streamConfig.timezone);
+  const configuredDay = daysOfWeek.indexOf(streamConfig.dayOfWeek.toLowerCase().slice(0, 3));
+  if (configuredDay < 0) throw new Error(`Invalid dayOfWeek: ${streamConfig.dayOfWeek}`);
+  const [hour, minute] = streamConfig.startTime.split(':');
+  const startTime = localReference
+    .clone()
+    .day(configuredDay)
+    .hour(Number(hour))
+    .minute(Number(minute))
+    .second(0)
+    .millisecond(0);
+  if (startTime.isAfter(localReference)) startTime.subtract(7, 'days');
   const endTime = startTime.clone().add(streamConfig.length, 'minutes');
   return {
     startTime,
@@ -111,6 +138,7 @@ module.exports = {
   createPath,
   createTags,
   min2Time,
+  mostRecentScheduledTimes,
   scheduledTimes,
   secondsToTime,
   times

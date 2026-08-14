@@ -35,7 +35,7 @@ async function getStream(streamConfig, options = {}) {
     updateRss: options.updateRss || updateRss
   };
   const now = options.now;
-  const times = tools.scheduledTimes(streamConfig, now);
+  const times = options.episodeTimes || tools.scheduledTimes(streamConfig, now);
   const captureMinutes = streamConfig.length + (streamConfig.bufferSeconds * 2 / 60);
   const itemInfo = {
     _times: times,

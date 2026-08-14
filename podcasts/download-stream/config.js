@@ -40,6 +40,18 @@ function validateTimeZone(timeZone) {
   }
 }
 
+function validateSchedule(name, schedule, fieldName = 'schedule') {
+  if (!schedule || typeof schedule !== 'object' || Array.isArray(schedule)) {
+    throw new Error(`Stream config ${name} has invalid ${fieldName}`);
+  }
+  if (typeof schedule.startTime !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(schedule.startTime)) {
+    throw new Error(`Stream config ${name} has invalid ${fieldName}.startTime`);
+  }
+  if (typeof schedule.dayOfWeek !== 'string' || !/^(sun|mon|tue|wed|thu|fri|sat)/i.test(schedule.dayOfWeek)) {
+    throw new Error(`Stream config ${name} has invalid ${fieldName}.dayOfWeek`);
+  }
+}
+
 function validateStreamConfig(name, config) {
   if (!config || typeof config !== 'object' || Array.isArray(config)) {
     throw new Error(`Stream config ${name} must be an object`);
@@ -68,6 +80,9 @@ function validateStreamConfig(name, config) {
   }
   if (!/^(sun|mon|tue|wed|thu|fri|sat)/i.test(config.dayOfWeek)) {
     throw new Error(`Stream config ${name} has invalid dayOfWeek`);
+  }
+  if (config.retrySchedule !== undefined) {
+    validateSchedule(name, config.retrySchedule, 'retrySchedule');
   }
   try {
     config.explicit = normalizeExplicit(config.explicit);
@@ -112,5 +127,6 @@ module.exports = {
   enabledStreamConfigs,
   loadStreamConfigs,
   normalizeExplicit,
+  validateSchedule,
   validateStreamConfig
 };

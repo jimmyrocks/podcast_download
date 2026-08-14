@@ -18,6 +18,8 @@ The Node process owns its schedules using the `cron` library. No host crontab is
 
 An early HTTP EOF is never treated as a completed show. Invalid or truncated audio is not uploaded and cannot enter the feed.
 
+Shows may also define a conditional encore retry. At that schedule, the worker checks both the canonical episode object and its RSS entry. It skips the encore when the primary is complete; otherwise it records the encore and publishes it into the original primary episode slot, avoiding a duplicate episode.
+
 The container runs as a non-root user with a read-only filesystem, dropped Linux capabilities, and a size-limited `/tmp` filesystem.
 
 ## Configuration
@@ -50,6 +52,7 @@ SPACES_REGION=us-east-1
 - `timezone`: IANA timezone such as `America/Los_Angeles`.
 - `length`: program length in minutes.
 - `bufferSeconds`: guard time captured before and after the program, then trimmed from the published episode.
+- `retrySchedule`: optional `dayOfWeek` and `startTime` for a repeat airing used only when the primary episode is missing or incomplete.
 - `streamFormat`: `mp3` (the backward-compatible default) or `aac`.
 - `maxReconnectGapSeconds`: maximum continuous station outage during capture; defaults to `120`.
 - `minimumDurationRatio`: minimum accepted audio duration compared with the scheduled show; defaults to `0.98`.

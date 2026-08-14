@@ -74,6 +74,22 @@ test('normalizes legacy explicit values and applies reliability defaults', () =>
   assert.equal(config.maxReconnectGapSeconds, 120);
 });
 
+test('accepts a valid conditional retry schedule', () => {
+  const config = validateStreamConfig('show', validConfig({
+    retrySchedule: { dayOfWeek: 'Wed', startTime: '14:00' }
+  }));
+  assert.deepEqual(config.retrySchedule, { dayOfWeek: 'Wed', startTime: '14:00' });
+});
+
+test('rejects an invalid conditional retry schedule', () => {
+  assert.throws(
+    () => validateStreamConfig('show', validConfig({
+      retrySchedule: { dayOfWeek: 'Wed', startTime: '25:00' }
+    })),
+    /invalid retrySchedule\.startTime/
+  );
+});
+
 test('rejects invalid media and URL settings', () => {
   assert.throws(
     () => validateStreamConfig('bad-stream', validConfig({ streamFormat: 'video' })),
