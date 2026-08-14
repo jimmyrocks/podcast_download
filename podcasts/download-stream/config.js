@@ -50,6 +50,10 @@ function validateSchedule(name, schedule, fieldName = 'schedule') {
   if (typeof schedule.dayOfWeek !== 'string' || !/^(sun|mon|tue|wed|thu|fri|sat)/i.test(schedule.dayOfWeek)) {
     throw new Error(`Stream config ${name} has invalid ${fieldName}.dayOfWeek`);
   }
+  if (schedule.bufferSeconds !== undefined &&
+      (!Number.isFinite(schedule.bufferSeconds) || schedule.bufferSeconds < 0)) {
+    throw new Error(`Stream config ${name} has invalid ${fieldName}.bufferSeconds`);
+  }
 }
 
 function validateStreamConfig(name, config) {

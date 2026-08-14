@@ -76,9 +76,18 @@ test('normalizes legacy explicit values and applies reliability defaults', () =>
 
 test('accepts a valid conditional retry schedule', () => {
   const config = validateStreamConfig('show', validConfig({
-    retrySchedule: { dayOfWeek: 'Wed', startTime: '14:00' }
+    retrySchedule: { dayOfWeek: 'Wed', startTime: '14:00', bufferSeconds: 300 }
   }));
-  assert.deepEqual(config.retrySchedule, { dayOfWeek: 'Wed', startTime: '14:00' });
+  assert.deepEqual(config.retrySchedule, { dayOfWeek: 'Wed', startTime: '14:00', bufferSeconds: 300 });
+});
+
+test('rejects an invalid retry verification buffer', () => {
+  assert.throws(
+    () => validateStreamConfig('show', validConfig({
+      retrySchedule: { dayOfWeek: 'Wed', startTime: '14:00', bufferSeconds: -1 }
+    })),
+    /invalid retrySchedule\.bufferSeconds/
+  );
 });
 
 test('rejects an invalid conditional retry schedule', () => {

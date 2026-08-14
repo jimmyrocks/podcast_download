@@ -36,7 +36,9 @@ async function getStream(streamConfig, options = {}) {
   };
   const now = options.now;
   const times = options.episodeTimes || tools.scheduledTimes(streamConfig, now);
-  const captureMinutes = streamConfig.length + (streamConfig.bufferSeconds * 2 / 60);
+  const leadingBufferSeconds = options.leadingBufferSeconds ?? streamConfig.bufferSeconds;
+  const trailingBufferSeconds = options.trailingBufferSeconds ?? streamConfig.bufferSeconds;
+  const captureMinutes = streamConfig.length + ((leadingBufferSeconds + trailingBufferSeconds) / 60);
   const itemInfo = {
     _times: times,
     tempFile: null,
@@ -68,7 +70,7 @@ async function getStream(streamConfig, options = {}) {
 
     console.log('Normalizing audio');
     await services.convertAudio(itemInfo.tempFile, streamConfig.streamFormat, 'mp3', {
-      trimStartSeconds: streamConfig.bufferSeconds,
+      trimStartSeconds: leadingBufferSeconds,
       durationSeconds: streamConfig.length * 60
     });
 

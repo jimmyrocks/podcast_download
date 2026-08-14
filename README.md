@@ -52,7 +52,7 @@ SPACES_REGION=us-east-1
 - `timezone`: IANA timezone such as `America/Los_Angeles`.
 - `length`: program length in minutes.
 - `bufferSeconds`: guard time captured before and after the program, then trimmed from the published episode.
-- `retrySchedule`: optional `dayOfWeek` and `startTime` for a repeat airing used only when the primary episode is missing or incomplete.
+- `retrySchedule`: optional `dayOfWeek`, `startTime`, and verification `bufferSeconds` for a repeat airing used only when the primary episode is missing, corrupt, or truncated.
 - `streamFormat`: `mp3` (the backward-compatible default) or `aac`.
 - `maxReconnectGapSeconds`: maximum continuous station outage during capture; defaults to `120`.
 - `minimumDurationRatio`: minimum accepted audio duration compared with the scheduled show; defaults to `0.98`.
