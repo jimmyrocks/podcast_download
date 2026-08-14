@@ -1,17 +1,22 @@
 {
   "name": "download-stream",
-  "version": "0.0.1",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Record scheduled radio streams and publish podcast feeds to S3-compatible storage.",
   "scripts": {
-    "start": "node index"
+    "start": "node app.js",
+    "test": "node --test test/*.test.js",
+    "check": "node --check app.js && node --check healthcheck.js"
+  },
+  "engines": {
+    "node": ">=24"
   },
   "dependencies": {
-    "aws-sdk": "2.609.0",
-    "cron": "1.8.1",
-    "fluent-ffmpeg": "^2.1.2",
-    "moment-timezone": "^0.5.27",
-    "node-id3": "0.1.13",
-    "npm-check-updates": "^4.0.1",
-    "request": "^2.88.0",
-    "xml-js": "^1.6.11"
+    "@aws-sdk/client-s3": "3.1110.0",
+    "axios": "1.19.0",
+    "cron": "4.4.0",
+    "moment-timezone": "0.6.3",
+    "node-id3": "0.2.9",
+    "xml-js": "1.6.11"
   }
 }

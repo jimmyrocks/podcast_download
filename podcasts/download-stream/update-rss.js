@@ -109,10 +109,10 @@ var addItem = function(itemInfo, streamConfig, original) {
     var originalJs = convert.xml2js(original.toString(), {
       compact: true
     });
-    items = originalJs && originalJs.rss && originalJs.rss.channel && originalJs.rss.channel.item;
-    if (!Array.isArray(items)) {
-      items = [items];
-    }
+    const originalItems = originalJs && originalJs.rss && originalJs.rss.channel && originalJs.rss.channel.item;
+    items = Array.isArray(originalItems)
+      ? originalItems.filter(Boolean)
+      : (originalItems ? [originalItems] : []);
   }
   var item = createItem(itemInfo, streamConfig);
   items.push(item);
@@ -126,3 +126,4 @@ var addItem = function(itemInfo, streamConfig, original) {
 };
 
 module.exports = addItem;
+module.exports.createItem = createItem;

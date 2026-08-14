@@ -1,3 +1,6 @@
 podcasts.env
 podcasts/download-stream/streamConfigs.json
-podcasts/download-stream/node_modules
+podcasts/download-stream/node_modules/
+podcasts/*.rss
+podcasts/*.mp3
+*.log

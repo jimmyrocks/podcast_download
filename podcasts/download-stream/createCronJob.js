@@ -1,33 +1,60 @@
-const CronJob = require('cron').CronJob;
-const getStream = require('./radio-stream.js');
+const { CronJob } = require('cron');
+const fs = require('node:fs/promises');
+const getStream = require('./radio-stream');
 const tools = require('./tools');
 
 const daysOfWeek = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 
-var cronExpression = function(startTime, dayOfWeek, timezone, buffer) {
-  buffer = buffer || 0;
-  var times = tools.times(startTime, 0, timezone)
-  var bufferedTime = times.startTime.subtract(buffer * 1000);
-  var dayOffset = times.startTimeGMT.day() - times.startTime.day();
-  var dayOfWeek = daysOfWeek.indexOf(dayOfWeek.toLowerCase().substr(0, 3));
-  var exp = {
-    'second': bufferedTime.second(),
-    'minute': bufferedTime.minute(),
-    'hour': bufferedTime.hour(),
-    'dayOfWeek': dayOfWeek
-  };
-  return [exp.second, exp.minute, exp.hour, '*', '*', exp.dayOfWeek].join(' ');
-};
+function cronExpression(startTime, dayOfWeek, timezone, bufferSeconds = 0) {
+  const configuredDay = daysOfWeek.indexOf(dayOfWeek.toLowerCase().slice(0, 3));
+  if (configuredDay < 0) throw new Error(`Invalid dayOfWeek: ${dayOfWeek}`);
 
-var createCronJob = function(streamConfig) {
-  var expression = cronExpression(streamConfig.startTime,
+  const start = tools.times(startTime, 0, timezone).startTime;
+  const buffered = start.clone().subtract(bufferSeconds, 'seconds');
+  const dayShift = buffered.day() - start.day();
+  const bufferedDay = (configuredDay + dayShift + 7) % 7;
+
+  return [
+    buffered.second(),
+    buffered.minute(),
+    buffered.hour(),
+    '*',
+    '*',
+    bufferedDay
+  ].join(' ');
+}
+
+function createCronJob(streamConfig, options = {}) {
+  const markerPath = options.markerPath || process.env.RECORDING_MARKER_PATH || '/tmp/podcast-download.recording';
+  const runStream = options.runStream || getStream;
+  const expression = cronExpression(
+    streamConfig.startTime,
     streamConfig.dayOfWeek,
     streamConfig.timezone,
-    streamConfig.bufferSeconds);
-  console.log('   ', expression, '[' + streamConfig.timezone + ']');
+    streamConfig.bufferSeconds
+  );
+
+  console.log(`  ${expression} [${streamConfig.timezone}]`);
   return new CronJob(expression, () => {
-    getStream(streamConfig)
+    const run = async () => {
+      await fs.writeFile(markerPath, JSON.stringify({
+        title: streamConfig.title,
+        startedAt: new Date().toISOString()
+      }), { flag: 'wx', mode: 0o600 });
+
+      try {
+        await runStream(streamConfig);
+      } finally {
+        await fs.rm(markerPath, { force: true });
+      }
+    };
+
+    run().catch((error) => {
+      console.error(`Recording failed: ${streamConfig.title}`, error);
+      setImmediate(() => process.exit(1));
+    });
   }, null, true, streamConfig.timezone);
-};
+}
 
 module.exports = createCronJob;
+module.exports.cronExpression = cronExpression;

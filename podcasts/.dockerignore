@@ -1,0 +1,5 @@
+.git
+download-stream/node_modules
+download-stream/streamConfigs.json
+*.rss
+*.mp3

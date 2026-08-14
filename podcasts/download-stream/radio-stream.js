@@ -5,11 +5,11 @@ const tools = require('./tools');
 const updateRss = require('./update-rss');
 const convertAudio = require('./convertAudio');
 
-var getStream = async function(streamConfig) {
-  console.log('Starting: ' + streamConfig.title);
-  var times = tools.times(streamConfig.startTime, streamConfig.length, streamConfig.timezone);
+async function getStream(streamConfig) {
+  console.log(`Starting: ${streamConfig.title}`);
+  const times = tools.times(streamConfig.startTime, streamConfig.length, streamConfig.timezone);
 
-  var itemInfo = {
+  const itemInfo = {
     _times: times,
     tempFile: null,
     url: null,
@@ -23,24 +23,42 @@ var getStream = async function(streamConfig) {
     bucketHtmlPath: tools.createPath(streamConfig, null, 'html')
   };
 
-  // MP3
-  itemInfo.tempFile = await downloadStream(streamConfig.stream, itemInfo.length);
-  await convertAudio(itemInfo.tempFile, streamConfig.streamFormat, 'mp3');
-  itemInfo.fileSize = await tools.getFileSize(itemInfo.tempFile);
-  var tags = await tools.createTags(streamConfig, itemInfo.fileSize, itemInfo);
-  await id3.set(itemInfo.tempFile, tags);
-  var toBucket = await bucket.write(itemInfo.tempFile, itemInfo.bucketFilePath);
-  itemInfo.url = toBucket.url;
-  await tools.deleteFile(itemInfo.tempFile);
+  try {
+    console.log('Downloading audio');
+    itemInfo.tempFile = await downloadStream(streamConfig.stream, itemInfo.length);
 
-  // RSS
-  var rssFile = await bucket.read(itemInfo.bucketRssPath);
-  var newRssFile = await updateRss(itemInfo, streamConfig, rssFile);
-  await bucket.write(newRssFile, itemInfo.bucketRssPath);
+    console.log('Converting audio');
+    await convertAudio(itemInfo.tempFile, streamConfig.streamFormat, 'mp3');
+    itemInfo.fileSize = await tools.getFileSize(itemInfo.tempFile);
 
-  // Done
-  console.log('Finished: ' + streamConfig.title);
-  return itemInfo;
-};
+    console.log('Writing ID3 metadata');
+    const tags = await tools.createTags(streamConfig, itemInfo.fileSize, itemInfo);
+    try {
+      await id3.set(itemInfo.tempFile, tags);
+    } catch (error) {
+      console.warn('ID3 metadata failed; continuing without it', error);
+    }
+
+    console.log('Uploading audio');
+    const uploaded = await bucket.write(itemInfo.tempFile, itemInfo.bucketFilePath);
+    itemInfo.url = uploaded.url;
+
+    console.log('Updating RSS');
+    const rssFile = await bucket.read(itemInfo.bucketRssPath);
+    const newRssFile = await updateRss(itemInfo, streamConfig, rssFile);
+    await bucket.write(newRssFile, itemInfo.bucketRssPath);
+
+    console.log(`Finished: ${streamConfig.title}`);
+    return itemInfo;
+  } finally {
+    if (itemInfo.tempFile) {
+      try {
+        await tools.deleteFile(itemInfo.tempFile);
+      } catch (error) {
+        if (error.code !== 'ENOENT') console.warn('Could not delete temporary audio', error);
+      }
+    }
+  }
+}
 
 module.exports = getStream;

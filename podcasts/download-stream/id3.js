@@ -1,23 +1,18 @@
-const NodeID3 = require('node-id3')
+const NodeID3 = require('node-id3');
 
-var read = async function(filePath) {
-  console.log(filePath);
-  let tags = NodeID3.read(filePath);
-  return tags;
-};
+async function read(filePath) {
+  return NodeID3.read(filePath);
+}
 
-var write = async function(filePath, tags) {
-  return new Promise(function(resolve, reject) {
-    let ID3FrameBuffer = NodeID3.create(tags);
-    let success = NodeID3.write(tags, filePath);
-    NodeID3.write(tags, filePath, (err, buffer) => {
-      err ? reject(err) : resolve(success);
+async function write(filePath, tags) {
+  return new Promise((resolve, reject) => {
+    NodeID3.write(tags, filePath, (error, buffer) => {
+      error ? reject(error) : resolve(buffer);
     });
   });
-
-};
+}
 
 module.exports = {
-  'get': read,
-  'set': write
+  get: read,
+  set: write
 };

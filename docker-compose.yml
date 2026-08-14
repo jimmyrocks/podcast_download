@@ -1,12 +1,24 @@
-version: '3'
-
 services:
   podcasts:
-    restart: always
+    image: podcast-download:deployed
     build:
       context: ./podcasts
       dockerfile: ./Dockerfile
+      args:
+        APP_REVISION: local
+    restart: unless-stopped
+    init: true
     env_file:
       - podcasts.env
+    environment:
+      STREAM_CONFIG_PATH: /config/streamConfigs.json
     volumes:
-      - ./podcasts/:/config
+      - ./podcasts/download-stream/streamConfigs.json:/config/streamConfigs.json:ro
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=1g
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s

@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+
+set -Eeuo pipefail
+
+readonly COMPOSE_FILE=/opt/stack/apps/podcasts/docker-compose.yml
+readonly PROJECT=podcasts
+readonly SERVICE=podcasts
+readonly COMMAND_NAME=podcast-download
+readonly ENV_FILE=/opt/stack/apps/podcasts/podcasts.env
+readonly CONFIG_FILE=/opt/stack/apps/podcasts/podcasts/download-stream/streamConfigs.json
+readonly DEPLOY_STATE_DIR=/opt/stack/deploy
+readonly LOCK_FILE="$DEPLOY_STATE_DIR/podcast-download.lock"
+readonly HISTORY_FILE="$DEPLOY_STATE_DIR/podcast-download-history.log"
+readonly RECORDING_MARKER=/tmp/podcast-download.recording
+
+usage_error() {
+  printf 'This key only accepts a podcast-download deployment command.\n' >&2
+  exit 64
+}
+
+read -r -a command_parts <<< "${SSH_ORIGINAL_COMMAND:-}"
+[[ ${#command_parts[@]} -eq 3 ]] || usage_error
+[[ ${command_parts[0]} == deploy ]] || usage_error
+[[ ${command_parts[1]} == "$COMMAND_NAME" ]] || usage_error
+
+readonly revision=${command_parts[2]}
+[[ $revision =~ ^[0-9a-f]{40}$ ]] || usage_error
+
+readonly revision_image="podcast-download:$revision"
+readonly deployed_image=podcast-download:deployed
+readonly rollback_image=podcast-download:rollback
+
+log() {
+  printf '%s service=%s revision=%s status=%s\n' \
+    "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" "$COMMAND_NAME" "$revision" "$1" \
+    >> "$HISTORY_FILE"
+}
+
+compose() {
+  docker compose -f "$COMPOSE_FILE" -p "$PROJECT" "$@"
+}
+
+healthy() {
+  local attempt
+  local container
+  local health
+
+  for attempt in $(seq 1 45); do
+    container=$(compose ps -q "$SERVICE")
+    if [[ -n $container ]] && [[ $(docker inspect --format '{{.State.Running}}' "$container") == true ]]; then
+      health=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$container")
+      if [[ $health == healthy ]]; then
+        return 0
+      fi
+    fi
+    sleep 2
+  done
+  return 1
+}
+
+[[ -f $COMPOSE_FILE && ! -L $COMPOSE_FILE ]] || exit 73
+[[ -f $ENV_FILE && ! -L $ENV_FILE ]] || exit 73
+[[ -f $CONFIG_FILE && ! -L $CONFIG_FILE ]] || exit 73
+for private_file in "$ENV_FILE" "$CONFIG_FILE"; do
+  [[ $(stat -c '%a' "$private_file") == 600 ]] || {
+    printf '%s must have mode 600.\n' "$private_file" >&2
+    exit 73
+  }
+done
+
+install -d -m 700 "$DEPLOY_STATE_DIR"
+touch "$HISTORY_FILE"
+chmod 600 "$HISTORY_FILE"
+
+exec 9>"$LOCK_FILE"
+flock -w 900 9
+
+compose config --quiet
+
+current_container=$(compose ps -q "$SERVICE")
+if [[ -n $current_container ]] &&
+  [[ $(docker inspect --format '{{.State.Running}}' "$current_container") == true ]] &&
+  docker exec "$current_container" test -e "$RECORDING_MARKER"; then
+  printf 'A recording is active; deployment refused.\n' >&2
+  log recording-active
+  exit 75
+fi
+
+printf 'Loading %s...\n' "$revision_image"
+gzip -dc | docker load
+docker image inspect "$revision_image" >/dev/null
+
+image_revision=$(docker image inspect \
+  --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' \
+  "$revision_image")
+[[ $image_revision == "$revision" ]] || {
+  printf 'Image revision label does not match the requested revision.\n' >&2
+  exit 65
+}
+
+had_previous=false
+if docker image inspect "$deployed_image" >/dev/null 2>&1; then
+  docker tag "$deployed_image" "$rollback_image"
+  had_previous=true
+fi
+
+docker tag "$revision_image" "$deployed_image"
+
+printf 'Recreating %s...\n' "$SERVICE"
+if compose up -d --no-deps --no-build --force-recreate "$SERVICE" && healthy; then
+  docker image rm "$rollback_image" >/dev/null 2>&1 || true
+  log success
+  printf 'Deployed %s at %s.\n' "$COMMAND_NAME" "$revision"
+  exit 0
+fi
+
+printf 'Health check failed; rolling back %s.\n' "$COMMAND_NAME" >&2
+log health-check-failed
+
+if [[ $had_previous == true ]]; then
+  docker tag "$rollback_image" "$deployed_image"
+  compose up -d --no-deps --no-build --force-recreate "$SERVICE"
+  if healthy; then
+    log rolled-back
+    printf 'Rollback succeeded.\n' >&2
+  else
+    log rollback-failed
+    printf 'Rollback also failed.\n' >&2
+  fi
+else
+  compose rm -s -f "$SERVICE" >/dev/null 2>&1 || true
+  log stopped-no-rollback
+  printf 'No previous image was available; failed service stopped.\n' >&2
+fi
+
+exit 1

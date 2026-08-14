@@ -1,18 +1,22 @@
-FROM node:13.2.0-alpine3.10
+FROM node:24-alpine
 
-# Create app directory
+ARG APP_REVISION=unknown
+LABEL org.opencontainers.image.revision=$APP_REVISION
+
 WORKDIR /usr/src/app
 
-# Install app dependencies
-# A wildcard is used to ensure both package.json AND package-lock.json are copied
-# where available (npm@5+)
 COPY ./download-stream/package*.json ./
 
-RUN apk add ffmpeg
-RUN npm install -g npm
-RUN npm install
+RUN apk add --no-cache ffmpeg \
+    && npm ci --omit=dev \
+    && npm cache clean --force
 
-# Bundle app source
-COPY ./download-stream/ .
+COPY --chown=node:node ./download-stream/*.js ./
+COPY --chown=node:node ./download-stream/streamConfigs.json.example ./
 
-CMD [ "node", "app.js" ]
+USER node
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD ["node", "healthcheck.js"]
+
+CMD ["node", "app.js"]

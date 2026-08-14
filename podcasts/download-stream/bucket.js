@@ -1,94 +1,98 @@
-const aws = require('aws-sdk');
-const fs = require('fs');
-const Readable = require('stream').Readable;
+const {
+  DeleteObjectCommand,
+  GetObjectCommand,
+  ListObjectsV2Command,
+  PutObjectCommand,
+  S3Client
+} = require('@aws-sdk/client-s3');
+const fs = require('node:fs');
+const fsPromises = require('node:fs/promises');
 
-// Set S3 endpoint to DigitalOcean Spaces
-const endpointPath = process.env['SPACES_ENDPOINT'];
-const bucketName = process.env['SPACES_BUCKET'];
-const spacesEndpoint = new aws.Endpoint(endpointPath);
-const s3 = new aws.S3({
-  endpoint: spacesEndpoint,
-  accessKeyId: process.env['SPACES_ACCESS'],
-  secretAccessKey: process.env['SPACES_KEY']
-});
+let client;
 
-var read = async function(path) {
-  return new Promise(function(resolve, reject) {
-    var params = {
-      Bucket: bucketName,
-      Key: path
-    }
-    s3.getObject(params, (err, data) => {
-
-      if (err) {
-        // reject(err);
-        resolve(null);
-      } else {
-        resolve(data && data.Body);
-      }
-
-    })
-  });
-};
-
-var readFile = async function(filePath) {
-  return new Promise(function(resolve, reject) {
-    if (typeof filePath === 'string') {
-      fs.readFile(filePath, (e, r) => {
-        e ? reject(e) : resolve(r);
-      });
-    } else {
-      resolve(filePath);
-    }
-  });
-};
-
-var readStream = function(filePath) {
-  var returnValue = null;
-  if (typeof filePath === 'string') {
-    returnValue = fs.createReadStream(filePath);
-  } else {
-    const readable = new Readable();
-    // const eventEmitter = new EventEmitter();
-    readable._read = () => {}; // _read is required but you can noop it
-    readable.push(filePath);
-    readable.push(null);
-    readable.length = filePath.length;
-    process.nextTick(() => readable.emit('open'));
-
-    returnValue = readable;
+function settings() {
+  const values = {
+    endpoint: process.env.SPACES_ENDPOINT,
+    bucket: process.env.SPACES_BUCKET,
+    accessKeyId: process.env.SPACES_ACCESS,
+    secretAccessKey: process.env.SPACES_KEY
+  };
+  for (const [key, value] of Object.entries(values)) {
+    if (!value) throw new Error(`Missing storage setting: ${key}`);
   }
-  return returnValue;
-};
+  return {
+    ...values,
+    region: process.env.SPACES_REGION || 'us-east-1'
+  };
+}
 
+function endpointUrl(endpoint) {
+  return /^https?:\/\//.test(endpoint) ? endpoint : `https://${endpoint}`;
+}
 
-var write = async function(filePath, newFilename) {
-  // console.log('bw-a');
-  // var data = await readFile(filePath);
-  // console.log('bw-b');
-  return new Promise(function(resolve, reject) {
-    // console.log('bw-c');
-    var stream = readStream(filePath);
-    stream.on('open', () => {
-      var params = {
-        Body: stream,
-        Bucket: bucketName,
-        Key: newFilename,
-        ACL: 'public-read'
-      };
+function getClient() {
+  if (!client) {
+    const config = settings();
+    client = new S3Client({
+      endpoint: endpointUrl(config.endpoint),
+      region: config.region,
+      credentials: {
+        accessKeyId: config.accessKeyId,
+        secretAccessKey: config.secretAccessKey
+      }
+    });
+  }
+  return client;
+}
 
-      // console.log('bw-d', stream);
-      s3.putObject(params, (err, data) => {
-        // console.log('bw-e', err, data);
-        data = data || {};
-        data.url = 'https://' + bucketName + '.' + endpointPath + '/' + newFilename;
-        err ? reject(err) : resolve(data);
-      });
-    })
-  });
-};
+async function read(key) {
+  const config = settings();
+  try {
+    const data = await getClient().send(new GetObjectCommand({ Bucket: config.bucket, Key: key }));
+    return Buffer.from(await data.Body.transformToByteArray());
+  } catch (error) {
+    if (error.name === 'NoSuchKey' || error.name === 'NotFound' || error.$metadata?.httpStatusCode === 404) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+async function write(filePathOrBuffer, key) {
+  const config = settings();
+  const isFile = typeof filePathOrBuffer === 'string';
+  const body = isFile ? fs.createReadStream(filePathOrBuffer) : filePathOrBuffer;
+  const contentLength = isFile
+    ? (await fsPromises.stat(filePathOrBuffer)).size
+    : filePathOrBuffer.length;
+  const data = await getClient().send(new PutObjectCommand({
+    Body: body,
+    Bucket: config.bucket,
+    Key: key,
+    ACL: 'public-read',
+    ContentLength: contentLength
+  }));
+  const endpoint = config.endpoint.replace(/^https?:\/\//, '').replace(/\/$/, '');
+  return { ...data, url: `https://${config.bucket}.${endpoint}/${key}` };
+}
+
+async function remove(key) {
+  const config = settings();
+  await getClient().send(new DeleteObjectCommand({ Bucket: config.bucket, Key: key }));
+}
+
+async function checkReadAccess() {
+  const config = settings();
+  const data = await getClient().send(new ListObjectsV2Command({
+    Bucket: config.bucket,
+    MaxKeys: 1
+  }));
+  return data.KeyCount || 0;
+}
 
 module.exports = {
-  'read': read,
-  'write': write
+  checkReadAccess,
+  read,
+  remove,
+  write
 };

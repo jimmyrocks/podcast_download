@@ -1,0 +1,103 @@
+name: CI and deploy
+
+on:
+  pull_request:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-build-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: podcasts/download-stream/package-lock.json
+
+      - name: Install dependencies
+        working-directory: podcasts/download-stream
+        run: npm ci
+
+      - name: Verify application
+        working-directory: podcasts/download-stream
+        run: |
+          npm run check
+          npm test
+          npm audit --omit=dev --audit-level=moderate
+
+      - name: Validate Compose configuration
+        run: |
+          cp podcasts.env.example podcasts.env
+          cp podcasts/download-stream/streamConfigs.json.example podcasts/download-stream/streamConfigs.json
+          docker compose config --quiet
+
+      - name: Build deployment image
+        env:
+          IMAGE: podcast-download:${{ gitea.sha }}
+        run: |
+          docker build \
+            --file podcasts/Dockerfile \
+            --build-arg APP_REVISION=${{ gitea.sha }} \
+            --tag "$IMAGE" \
+            podcasts
+
+      - name: Smoke-test scheduler image
+        env:
+          IMAGE: podcast-download:${{ gitea.sha }}
+        run: |
+          set -Eeuo pipefail
+          container_id=$(docker run --detach --rm \
+            --read-only \
+            --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+            --env STREAM_CONFIG_PATH=/usr/src/app/streamConfigs.json.example \
+            "$IMAGE")
+          cleanup() {
+            docker stop "$container_id" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          for attempt in $(seq 1 30); do
+            if [[ $(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$container_id") == healthy ]] &&
+              docker logs "$container_id" 2>&1 | grep -Fq 'Scheduled 1 stream(s)'; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs "$container_id"
+          exit 1
+
+      - name: Configure deployment SSH key
+        if: gitea.event_name == 'push' && gitea.ref == 'refs/heads/master'
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$HOME/.ssh/podcast_download_deploy"
+          printf '%s\n' \
+            'ska.rocks ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHL6u90sDwuzURC569RPEPj78gVuGdMucMd0doc3811r' \
+            > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/podcast_download_deploy" "$HOME/.ssh/known_hosts"
+
+      - name: Deploy image to ska.rocks
+        if: gitea.event_name == 'push' && gitea.ref == 'refs/heads/master'
+        env:
+          IMAGE: podcast-download:${{ gitea.sha }}
+        run: |
+          set -o pipefail
+          docker save "$IMAGE" \
+            | gzip -1 \
+            | ssh -i "$HOME/.ssh/podcast_download_deploy" \
+                -o BatchMode=yes \
+                -o IdentitiesOnly=yes \
+                -o StrictHostKeyChecking=yes \
+                jim@ska.rocks "deploy podcast-download ${{ gitea.sha }}"
